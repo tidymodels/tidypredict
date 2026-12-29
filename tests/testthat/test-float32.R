@@ -90,3 +90,37 @@ test_that("as_f32() coerces integer input (#313)", {
   expect_equal(as_f32(3L), 3)
   expect_equal(as_f32(1:3), c(1, 2, 3))
 })
+
+test_that("split boundaries classify the double immediately next to a tie", {
+  threshold <- 1.75 + 2^-23
+  lower_midpoint <- 1.75 + 2^-24
+  upper_midpoint <- 1.75 + 3 * 2^-24
+  lower_sample <- lower_midpoint + 2^-52
+  upper_sample <- upper_midpoint - 2^-52
+
+  lower <- f32_split_boundary(threshold, "lower")
+  upper <- f32_split_boundary(threshold, "upper")
+
+  expect_identical(lower, lower_sample)
+  expect_identical(upper, upper_sample)
+  for (x in c(lower_midpoint, lower_sample, -lower_midpoint, -lower_sample)) {
+    t <- sign(x) * threshold
+    side <- if (x > 0) "lower" else "upper"
+    boundary <- f32_split_boundary(t, side)
+    expect_identical(
+      if (side == "lower") x < boundary else x <= boundary,
+      if (side == "lower") as_f32(x) < t else as_f32(x) <= t
+    )
+  }
+  expect_identical(upper_sample <= upper, as_f32(upper_sample) <= threshold)
+  expect_identical(upper_midpoint <= upper, as_f32(upper_midpoint) <= threshold)
+})
+
+test_that("next_double steps once across binade boundaries and zero", {
+  expect_identical(next_double(2, -1), 2 - 2^-52)
+  expect_identical(next_double(2, 1), 2 + 2^-51)
+  expect_identical(next_double(-2, 1), -2 + 2^-52)
+  expect_identical(next_double(-2, -1), -2 - 2^-51)
+  expect_identical(next_double(2 - 2^-52, -1), 2 - 2 * 2^-52)
+  expect_identical(next_double(0, 1), 2^-1074)
+})

@@ -39,11 +39,27 @@ f32_from_bits <- function(bits) {
   ))
 }
 
-# One double away from x, in the direction of `dir`. Adjacent floats are about
-# 2^29 doubles apart, so landing a bit or two further than the very next double
-# makes no difference to which floats fall either side of the result.
+# One representable double away from a finite x, in the direction of `dir`.
+# A step of abs(x) * eps can advance by two doubles after rounding and put
+# the intervening double on the wrong side of a split.
 next_double <- function(x, dir) {
-  x + dir * pmax(abs(x), .Machine$double.xmin) * .Machine$double.eps
+  finite <- is.finite(x)
+  out <- x + dir * pmax(abs(x), .Machine$double.xmin) * .Machine$double.eps
+  a <- abs(x[finite])
+  scale <- 2^pmin(floor(log2(a)), .Machine$double.max.exp - 1)
+  # log2 can round up just below an exact power of two.
+  scale[scale > a] <- scale[scale > a] / 2
+  step <- pmax(
+    scale * .Machine$double.eps,
+    .Machine$double.xmin * .Machine$double.eps
+  )
+  # At a normal power of two (above the smallest normal), the spacing is
+  # half as large on the side towards zero.
+  towards_zero <- sign(x[finite]) != dir & a == scale &
+    scale > .Machine$double.xmin
+  step[towards_zero] <- step[towards_zero] / 2
+  out[finite] <- x[finite] + dir * step
+  out
 }
 
 f32_split_boundary <- function(x, side = c("lower", "upper")) {
